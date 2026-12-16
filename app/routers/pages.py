@@ -12,7 +12,7 @@ from starlette.templating import Jinja2Templates
 from app.config import PROJECT_ROOT, Settings
 from app.dependencies import get_app_settings, get_secret_store, get_session
 from app.metadata import APP_VERSION
-from app.models import InterviewRecording
+from app.models import EvaluationExperiment, InterviewRecording
 from app.routers.api import find_recording
 from app.schemas import AIAnalysis
 from app.services.secret_store import SecretStoreError, SecretStoreProtocol
@@ -39,6 +39,31 @@ def index_page(
         request=request,
         name="index.html",
         context={"recent_recordings": recent_recordings},
+    )
+
+
+@router.get("/experiments", response_class=HTMLResponse)
+def experiments_page(
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    secret_store: Annotated[SecretStoreProtocol, Depends(get_secret_store)],
+) -> HTMLResponse:
+    history = session.scalars(
+        select(EvaluationExperiment)
+        .order_by(EvaluationExperiment.created_at.desc())
+        .limit(20)
+    ).all()
+    try:
+        gemini_configured = secret_store.get_gemini_api_key() is not None
+    except SecretStoreError:
+        gemini_configured = False
+    return templates.TemplateResponse(
+        request=request,
+        name="experiments.html",
+        context={
+            "history": history,
+            "gemini_configured": gemini_configured,
+        },
     )
 
 

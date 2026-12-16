@@ -78,3 +78,45 @@ class InterviewChatMessage(Base):
         DateTime(timezone=True),
         default=utc_now,
     )
+
+
+class EvaluationExperiment(Base):
+    __tablename__ = "evaluation_experiments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    public_id: Mapped[str] = mapped_column(
+        String(36), unique=True, index=True, default=new_public_id
+    )
+    model_name: Mapped[str] = mapped_column(String(100))
+    parameters_json: Mapped[str] = mapped_column(Text)
+    case_count: Mapped[int] = mapped_column(Integer)
+    completed_count: Mapped[int] = mapped_column(Integer, default=0)
+    exact_match_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    within_one_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mean_absolute_error: Mapped[float | None] = mapped_column(Float, nullable=True)
+    total_latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    estimated_savings_rub: Mapped[float | None] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String(20))
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class EvaluationCase(Base):
+    __tablename__ = "evaluation_cases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    experiment_id: Mapped[int] = mapped_column(
+        ForeignKey("evaluation_experiments.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(200))
+    role: Mapped[str] = mapped_column(String(200))
+    interview_question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    expected_score: Mapped[int] = mapped_column(Integer)
+    actual_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

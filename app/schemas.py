@@ -146,3 +146,60 @@ class ChatMessageResponse(BaseModel):
 
 class ChatHistoryResponse(BaseModel):
     messages: list[ChatMessageResponse]
+
+
+class ExperimentCaseInput(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    role: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    interview_question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5_000)
+    ]
+    answer: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)
+    ]
+    expected_score: int = Field(ge=1, le=10)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ExperimentCreate(BaseModel):
+    cases: list[ExperimentCaseInput] = Field(min_length=10, max_length=10)
+    baseline_minutes_per_case: float = Field(default=3.0, ge=0, le=120)
+    human_review_minutes_per_case: float = Field(default=1.0, ge=0, le=120)
+    hourly_cost_rub: float = Field(default=1_000, ge=0, le=1_000_000)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ExperimentCaseResponse(BaseModel):
+    position: int
+    title: str
+    role: str
+    interview_question: str
+    answer: str
+    expected_score: int
+    actual_score: int | None
+    summary: str | None
+    latency_ms: int | None
+    error_message: str | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ExperimentResponse(BaseModel):
+    public_id: UUID
+    model_name: str
+    parameters_json: str
+    case_count: int
+    completed_count: int
+    exact_match_rate: float | None
+    within_one_rate: float | None
+    mean_absolute_error: float | None
+    total_latency_ms: int
+    estimated_savings_rub: float | None
+    status: str
+    error_message: str | None
+    created_at: datetime
+    cases: list[ExperimentCaseResponse] = Field(default_factory=list)
+
+    model_config = ConfigDict(from_attributes=True)
