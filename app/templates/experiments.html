@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Эксперимент — Interview Loom{% endblock %}
+{% block content %}
+<section class="experiment-page">
+    <div class="experiment-hero">
+        <p class="section-kicker">Учебный ИИ-эксперимент</p>
+        <h1>Gemini <em>против ручной оценки</em></h1>
+        <p>Проверьте AI-оценку ответа на 10 синтетических примерах с заранее заданным эталоном. Результаты сохраняются локально и экспортируются в CSV.</p>
+    </div>
+
+    {% if not gemini_configured %}
+    <div class="experiment-notice" role="alert">
+        <strong>Gemini ещё не подключён.</strong>
+        <span>Набор примеров можно подготовить сейчас, но реальный запуск потребует API key.</span>
+        <a href="/settings">Открыть настройки →</a>
+    </div>
+    {% endif %}
+
+    <form id="experiment-form" class="experiment-form">
+        <div class="experiment-controls">
+            <label>Ручная проверка одного ответа, мин
+                <input id="baseline-minutes" type="number" min="0" max="120" step="0.5" value="3">
+            </label>
+            <label>Проверка результата человеком, мин
+                <input id="review-minutes" type="number" min="0" max="120" step="0.5" value="1">
+            </label>
+            <label>Стоимость часа, ₽
+                <input id="hourly-cost" type="number" min="0" max="1000000" step="100" value="1000">
+            </label>
+        </div>
+        <div class="experiment-heading-row">
+            <div><p class="section-kicker">Набор проверки</p><h2>10 примеров</h2></div>
+            <button type="button" class="button button-light" id="reset-examples">Вернуть примеры</button>
+        </div>
+        <div id="experiment-cases" class="experiment-cases"></div>
+        <div class="experiment-run-bar">
+            <div>
+                <strong>Запуск делает 10 реальных запросов</strong>
+                <span>Mock-ответы не используются. При сбое успешные результаты сохранятся.</span>
+            </div>
+            <button class="button button-dark button-large" id="run-experiment" type="submit" {% if not gemini_configured %}disabled{% endif %}>Запустить эксперимент <span>↗</span></button>
+        </div>
+        <p id="experiment-error" class="experiment-error" role="alert" hidden></p>
+    </form>
+
+    <section id="experiment-results" class="experiment-results" hidden aria-live="polite">
+        <div class="experiment-heading-row"><div><p class="section-kicker">Результат</p><h2>Сравнение</h2></div><a id="experiment-csv" class="button button-light" href="#">Скачать CSV</a></div>
+        <div id="experiment-metrics" class="experiment-metrics"></div>
+        <div class="experiment-table-wrap"><table class="experiment-table"><thead><tr><th>№</th><th>Пример</th><th>Эталон</th><th>Gemini</th><th>Ошибка</th><th>Время</th></tr></thead><tbody id="experiment-result-rows"></tbody></table></div>
+    </section>
+
+    <section class="experiment-history">
+        <div class="experiment-heading-row"><div><p class="section-kicker">История</p><h2>Предыдущие запуски</h2></div></div>
+        {% if history %}
+        <div class="experiment-table-wrap"><table class="experiment-table"><thead><tr><th>Дата</th><th>Модель</th><th>Статус</th><th>Готово</th><th>±1</th><th>MAE</th><th></th></tr></thead><tbody>
+        {% for run in history %}<tr><td>{{ run.created_at.strftime('%d.%m.%Y %H:%M') }}</td><td>{{ run.model_name }}</td><td>{{ run.status }}</td><td>{{ run.completed_count }}/{{ run.case_count }}</td><td>{% if run.within_one_rate is not none %}{{ '%.0f'|format(run.within_one_rate * 100) }}%{% else %}—{% endif %}</td><td>{% if run.mean_absolute_error is not none %}{{ '%.2f'|format(run.mean_absolute_error) }}{% else %}—{% endif %}</td><td><a href="/api/experiments/{{ run.public_id }}/csv">CSV</a></td></tr>{% endfor %}
+        </tbody></table></div>
+        {% else %}<div class="empty-recordings"><span>∅</span><h3>Запусков пока нет</h3><p>Первый реальный результат появится здесь после проверки десяти примеров.</p></div>{% endif %}
+    </section>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='/js/experiments.js') }}?v={{ app_version }}" defer></script>{% endblock %}

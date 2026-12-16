@@ -1,3 +1,6 @@
+import csv
+import io
+import json
 import logging
 from pathlib import Path
 from typing import Annotated
@@ -13,7 +16,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -26,17 +29,28 @@ from app.dependencies import (
     get_secret_store,
     get_session,
 )
-from app.models import ChatRole, InterviewChatMessage, InterviewRecording, RecordingStatus
+from app.models import (
+    ChatRole,
+    EvaluationCase,
+    EvaluationExperiment,
+    InterviewChatMessage,
+    InterviewRecording,
+    RecordingStatus,
+)
 from app.schemas import (
     ChatHistoryResponse,
     ChatMessageResponse,
     ChatQuestion,
+    ExperimentCaseResponse,
+    ExperimentCreate,
+    ExperimentResponse,
     GeminiSettingsResponse,
     GeminiSettingsUpdate,
     GeminiSettingsValidation,
     HealthResponse,
     RecordingResponse,
 )
+from app.services.experiments import calculate_metrics, evaluate_case
 from app.services.gemini import (
     AnalysisServiceProtocol,
     ChatTurn,
@@ -58,6 +72,30 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def find_experiment(session: Session, public_id: UUID) -> EvaluationExperiment | None:
+    return session.scalar(
+        select(EvaluationExperiment).where(
+            EvaluationExperiment.public_id == str(public_id)
+        )
+    )
+
+
+def experiment_response(
+    session: Session, experiment: EvaluationExperiment
+) -> ExperimentResponse:
+    cases = session.scalars(
+        select(EvaluationCase)
+        .where(EvaluationCase.experiment_id == experiment.id)
+        .order_by(EvaluationCase.position)
+    ).all()
+    payload = ExperimentResponse.model_validate(experiment)
+    return payload.model_copy(
+        update={
+            "cases": [ExperimentCaseResponse.model_validate(case) for case in cases]
+        }
+    )
+
+
 def find_recording(session: Session, public_id: UUID) -> InterviewRecording | None:
     statement = select(InterviewRecording).where(
         InterviewRecording.public_id == str(public_id)
@@ -68,6 +106,172 @@ def find_recording(session: Session, public_id: UUID) -> InterviewRecording | No
 @router.get("/health", response_model=HealthResponse, tags=["service"])
 def health_check() -> HealthResponse:
     return HealthResponse(status="ok")
+
+
+@router.post(
+    "/api/experiments",
+    response_model=ExperimentResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["experiments"],
+)
+def create_experiment(
+    payload: ExperimentCreate,
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    analysis_service: Annotated[AnalysisServiceProtocol, Depends(get_analysis_service)],
+) -> ExperimentResponse:
+    if not analysis_service.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Подключите Gemini API key в настройках перед запуском эксперимента.",
+        )
+    experiment = EvaluationExperiment(
+        model_name=settings.gemini_model,
+        parameters_json=json.dumps(
+            {
+                "temperature": 0.2,
+                "max_output_tokens": 4096,
+                "baseline_minutes_per_case": payload.baseline_minutes_per_case,
+                "human_review_minutes_per_case": payload.human_review_minutes_per_case,
+                "hourly_cost_rub": payload.hourly_cost_rub,
+            },
+            ensure_ascii=False,
+        ),
+        case_count=len(payload.cases),
+        completed_count=0,
+        total_latency_ms=0,
+        status="running",
+    )
+    session.add(experiment)
+    session.flush()
+
+    pairs: list[tuple[int, int]] = []
+    first_error: str | None = None
+    for position, case in enumerate(payload.cases, start=1):
+        result = evaluate_case(case, analysis_service)
+        if result.actual_score is not None:
+            pairs.append((case.expected_score, result.actual_score))
+        elif first_error is None:
+            first_error = result.error_message
+        session.add(
+            EvaluationCase(
+                experiment_id=experiment.id,
+                position=position,
+                title=case.title,
+                role=case.role,
+                interview_question=case.interview_question,
+                answer=case.answer,
+                expected_score=case.expected_score,
+                actual_score=result.actual_score,
+                summary=result.summary,
+                latency_ms=result.latency_ms,
+                error_message=result.error_message,
+            )
+        )
+        experiment.total_latency_ms += result.latency_ms
+
+    exact, within_one, mae = calculate_metrics(pairs)
+    experiment.completed_count = len(pairs)
+    experiment.exact_match_rate = exact
+    experiment.within_one_rate = within_one
+    experiment.mean_absolute_error = mae
+    saved_minutes = max(
+        0.0,
+        (
+            payload.baseline_minutes_per_case * len(payload.cases)
+            - payload.human_review_minutes_per_case * len(payload.cases)
+            - experiment.total_latency_ms / 60_000
+        ),
+    )
+    experiment.estimated_savings_rub = round(
+        saved_minutes / 60 * payload.hourly_cost_rub, 2
+    )
+    experiment.status = (
+        "completed"
+        if len(pairs) == len(payload.cases)
+        else "partial" if pairs else "failed"
+    )
+    experiment.error_message = first_error
+    session.commit()
+    session.refresh(experiment)
+    return experiment_response(session, experiment)
+
+
+@router.get(
+    "/api/experiments/{public_id}",
+    response_model=ExperimentResponse,
+    tags=["experiments"],
+)
+def get_experiment(
+    public_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+) -> ExperimentResponse:
+    experiment = find_experiment(session, public_id)
+    if experiment is None:
+        raise HTTPException(status_code=404, detail="Эксперимент не найден.")
+    return experiment_response(session, experiment)
+
+
+def safe_csv_cell(value: object) -> object:
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@")):
+        return f"'{value}"
+    return value
+
+
+@router.get(
+    "/api/experiments/{public_id}/csv",
+    tags=["experiments"],
+)
+def export_experiment_csv(
+    public_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+) -> StreamingResponse:
+    experiment = find_experiment(session, public_id)
+    if experiment is None:
+        raise HTTPException(status_code=404, detail="Эксперимент не найден.")
+    cases = session.scalars(
+        select(EvaluationCase)
+        .where(EvaluationCase.experiment_id == experiment.id)
+        .order_by(EvaluationCase.position)
+    ).all()
+    stream = io.StringIO()
+    stream.write("\ufeff")
+    writer = csv.writer(stream)
+    writer.writerow(
+        [
+            "№", "Пример", "Роль", "Вопрос", "Ответ", "Эталон",
+            "Gemini", "Абсолютная ошибка", "Время, мс", "Результат", "Ошибка",
+        ]
+    )
+    for case in cases:
+        absolute_error = (
+            abs(case.expected_score - case.actual_score)
+            if case.actual_score is not None else ""
+        )
+        writer.writerow(
+            [
+                case.position,
+                safe_csv_cell(case.title),
+                safe_csv_cell(case.role),
+                safe_csv_cell(case.interview_question),
+                safe_csv_cell(case.answer),
+                case.expected_score,
+                case.actual_score if case.actual_score is not None else "",
+                absolute_error,
+                case.latency_ms if case.latency_ms is not None else "",
+                safe_csv_cell(case.summary or ""),
+                safe_csv_cell(case.error_message or ""),
+            ]
+        )
+    return StreamingResponse(
+        iter([stream.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="experiment-{experiment.public_id}.csv"'
+            )
+        },
+    )
 
 
 def build_gemini_settings_response(
