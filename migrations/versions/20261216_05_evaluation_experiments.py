@@ -1,7 +1,7 @@
 """Store reproducible Gemini evaluation experiments.
 
 Revision ID: 20261216_05
-Revises: 20260811_05
+Revises: 20260827_06
 Create Date: 2026-12-16
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "20261216_05"
-down_revision: str | None = "20260811_05"
+down_revision: str | None = "20260827_06"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
