@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     gemini_model: str = "auto"
     gemini_timeout_seconds: int = Field(default=60, ge=5, le=300)
     gemini_retry_attempts: int = Field(default=3, ge=1, le=5)
+    gigachat_credentials: SecretStr | None = None
+    gigachat_model: str = "GigaChat"
+    gigachat_scope: str = "GIGACHAT_API_PERS"
+    gigachat_timeout_seconds: int = Field(default=60, ge=5, le=300)
     log_level: str = "INFO"
 
     model_config = SettingsConfigDict(
@@ -74,6 +78,13 @@ class Settings(BaseSettings):
             return None
         api_key = self.gemini_api_key.get_secret_value().strip()
         return api_key or None
+
+    @property
+    def resolved_gigachat_credentials(self) -> str | None:
+        if self.gigachat_credentials is None:
+            return None
+        credentials = self.gigachat_credentials.get_secret_value().strip()
+        return credentials or None
 
 
 @lru_cache

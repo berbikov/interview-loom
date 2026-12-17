@@ -1,4 +1,5 @@
 import logging
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol
@@ -308,16 +309,23 @@ AI-РАЗБОР — КОНЕЦ
     @staticmethod
     def _prefer_text_model(models: tuple[str, ...]) -> str:
         """Prefer an ordinary Flash text model without naming an unlisted endpoint."""
-        def rank(model: str) -> tuple[int, str]:
+        def rank(model: str) -> tuple[int, int, int, str]:
             name = model.lower()
             excluded = ("image", "audio", "live", "tts", "robotics", "computer-use")
             if any(part in name for part in excluded):
-                return (3, name)
+                return (4, 0, 0, name)
+            if name == "gemini-flash-latest":
+                return (0, 0, 0, name)
+            version = re.match(r"gemini-(\d+)(?:\.(\d+))?-flash", name)
+            if version and "lite" not in name:
+                major = int(version.group(1))
+                minor = int(version.group(2) or 0)
+                return (1, -major, -minor, name)
             if "flash" in name and "lite" not in name:
-                return (0, name)
+                return (2, 0, 0, name)
             if "flash" in name:
-                return (1, name)
-            return (2, name)
+                return (3, 0, 0, name)
+            return (4, 0, 0, name)
 
         return min(models, key=rank)
 

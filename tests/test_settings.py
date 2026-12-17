@@ -103,3 +103,24 @@ def test_settings_key_field_is_a_native_password_input_without_paste_blocking(
     assert 'id="gemini-api-key" type="password"' in response.text
     assert "onpaste" not in response.text.lower()
     assert "paste" not in script.lower()
+
+
+def test_gigachat_key_can_be_saved_without_being_returned(
+    client: TestClient,
+    secret_store: StubSecretStore,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "app.services.gigachat.GigaChatAnalysisService.validate_api_key",
+        lambda self, api_key: None,
+    )
+
+    response = client.put(
+        "/api/settings/gigachat",
+        json={"api_key": "private-gigachat-key"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["configured"] is True
+    assert "private-gigachat-key" not in response.text
+    assert secret_store.gigachat_credentials == "private-gigachat-key"

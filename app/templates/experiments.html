@@ -4,20 +4,26 @@
 <section class="experiment-page">
     <div class="experiment-hero">
         <p class="section-kicker">Учебный ИИ-эксперимент</p>
-        <h1>Gemini <em>против ручной оценки</em></h1>
+        <h1>AI <em>против ручной оценки</em></h1>
         <p>Проверьте AI-оценку ответа на 10 синтетических примерах с заранее заданным эталоном. Результаты сохраняются локально и экспортируются в CSV.</p>
     </div>
 
-    {% if not gemini_configured %}
+    {% if not gemini_configured and not gigachat_configured %}
     <div class="experiment-notice" role="alert">
-        <strong>Gemini ещё не подключён.</strong>
-        <span>Набор примеров можно подготовить сейчас, но реальный запуск потребует API key.</span>
+        <strong>AI-провайдер ещё не подключён.</strong>
+        <span>Для реального запуска подключите Gemini или GigaChat.</span>
         <a href="/settings">Открыть настройки →</a>
     </div>
     {% endif %}
 
     <form id="experiment-form" class="experiment-form">
         <div class="experiment-controls">
+            <label>AI-провайдер
+                <select id="experiment-provider">
+                    <option value="gemini" {% if not gemini_configured %}disabled{% endif %}>Gemini{% if not gemini_configured %} — не подключён{% endif %}</option>
+                    <option value="gigachat" {% if not gigachat_configured %}disabled{% endif %} {% if gigachat_configured and not gemini_configured %}selected{% endif %}>GigaChat{% if not gigachat_configured %} — не подключён{% endif %}</option>
+                </select>
+            </label>
             <label>Ручная проверка одного ответа, мин
                 <input id="baseline-minutes" type="number" min="0" max="120" step="0.5" value="3">
             </label>
@@ -38,7 +44,7 @@
                 <strong>Запуск делает 10 реальных запросов</strong>
                 <span>Mock-ответы не используются. При сбое успешные результаты сохранятся.</span>
             </div>
-            <button class="button button-dark button-large" id="run-experiment" type="submit" {% if not gemini_configured %}disabled{% endif %}>Запустить эксперимент <span>↗</span></button>
+            <button class="button button-dark button-large" id="run-experiment" type="submit" {% if not gemini_configured and not gigachat_configured %}disabled{% endif %}>Запустить эксперимент <span>↗</span></button>
         </div>
         <p id="experiment-error" class="experiment-error" role="alert" hidden></p>
     </form>
@@ -46,7 +52,7 @@
     <section id="experiment-results" class="experiment-results" hidden aria-live="polite">
         <div class="experiment-heading-row"><div><p class="section-kicker">Результат</p><h2>Сравнение</h2></div><a id="experiment-csv" class="button button-light" href="#">Скачать CSV</a></div>
         <div id="experiment-metrics" class="experiment-metrics"></div>
-        <div class="experiment-table-wrap"><table class="experiment-table"><thead><tr><th>№</th><th>Пример</th><th>Эталон</th><th>Gemini</th><th>Ошибка</th><th>Время</th></tr></thead><tbody id="experiment-result-rows"></tbody></table></div>
+        <div class="experiment-table-wrap"><table class="experiment-table"><thead><tr><th>№</th><th>Пример</th><th>Эталон</th><th>AI</th><th>Ошибка</th><th>Время</th></tr></thead><tbody id="experiment-result-rows"></tbody></table></div>
     </section>
 
     <section class="experiment-history">

@@ -226,6 +226,30 @@ def test_google_sdk_uses_only_model_listed_for_current_key(
     assert sdk_client.models.model_names == ["gemini-test-flash"]
 
 
+def test_model_selection_prefers_latest_alias_over_deprecated_version(
+    tmp_path: Path,
+) -> None:
+    client = GoogleGeminiClient("test-secret", build_settings(tmp_path, None))
+
+    selected = client._prefer_text_model(
+        ("gemini-2.5-flash", "gemini-flash-latest", "gemini-3.6-flash")
+    )
+
+    assert selected == "gemini-flash-latest"
+
+
+def test_model_selection_prefers_newest_version_without_latest_alias(
+    tmp_path: Path,
+) -> None:
+    client = GoogleGeminiClient("test-secret", build_settings(tmp_path, None))
+
+    selected = client._prefer_text_model(
+        ("gemini-2.5-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite")
+    )
+
+    assert selected == "gemini-3.6-flash"
+
+
 def test_gemini_key_with_non_ascii_characters_is_rejected_before_request(
     tmp_path: Path,
 ) -> None:

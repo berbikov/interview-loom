@@ -59,7 +59,7 @@ function showResult(result) {
     metric("Точное совпадение", result.exact_match_rate === null ? "—" : `${Math.round(result.exact_match_rate * 100)}%`, "совпала оценка 1–10"),
     metric("В пределах ±1", result.within_one_rate === null ? "—" : `${Math.round(result.within_one_rate * 100)}%`, "основной критерий качества"),
     metric("Средняя ошибка", result.mean_absolute_error === null ? "—" : result.mean_absolute_error.toFixed(2), "MAE, меньше — лучше"),
-    metric("Экономия", `${Math.round(result.estimated_savings_rub || 0)} ₽`, "до проверки стоимости API"),
+    metric("Экономия", result.estimated_savings_rub === null ? "—" : `${Math.round(result.estimated_savings_rub)} ₽`, "только для полного запуска"),
   ].join("");
   const rows = document.querySelector("#experiment-result-rows");
   rows.replaceChildren();
@@ -73,6 +73,10 @@ function showResult(result) {
     if (item.error_message) { row.title = item.error_message; row.className = "has-error"; }
     rows.append(row);
   });
+  if (result.status !== "completed") {
+    errorBox.textContent = result.error_message || "Часть запросов Gemini не выполнена.";
+    errorBox.hidden = false;
+  }
   results.scrollIntoView({ behavior: "smooth" });
 }
 
@@ -86,6 +90,7 @@ form?.addEventListener("submit", async (event) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        provider: document.querySelector("#experiment-provider").value,
         cases: readCases(),
         baseline_minutes_per_case: Number(document.querySelector("#baseline-minutes").value),
         human_review_minutes_per_case: Number(document.querySelector("#review-minutes").value),

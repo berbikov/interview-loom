@@ -9,7 +9,7 @@ on:
       version:
         description: "Release tag, for example v1.0.0"
         required: true
-        default: "v1.4.1"
+        default: "v1.5.0"
 
 env:
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
