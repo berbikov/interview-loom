@@ -71,6 +71,7 @@ class StubSecretStore:
 
     def __init__(self) -> None:
         self.api_key: str | None = None
+        self.gigachat_credentials: str | None = None
 
     def get_gemini_api_key(self) -> str | None:
         return self.api_key
@@ -80,6 +81,15 @@ class StubSecretStore:
 
     def delete_gemini_api_key(self) -> None:
         self.api_key = None
+
+    def get_gigachat_credentials(self) -> str | None:
+        return self.gigachat_credentials
+
+    def set_gigachat_credentials(self, credentials: str) -> None:
+        self.gigachat_credentials = credentials.strip()
+
+    def delete_gigachat_credentials(self) -> None:
+        self.gigachat_credentials = None
 
 
 @pytest.fixture

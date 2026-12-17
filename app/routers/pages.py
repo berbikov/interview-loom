@@ -55,14 +55,17 @@ def experiments_page(
     ).all()
     try:
         gemini_configured = secret_store.get_gemini_api_key() is not None
+        gigachat_configured = secret_store.get_gigachat_credentials() is not None
     except SecretStoreError:
         gemini_configured = False
+        gigachat_configured = False
     return templates.TemplateResponse(
         request=request,
         name="experiments.html",
         context={
             "history": history,
             "gemini_configured": gemini_configured,
+            "gigachat_configured": gigachat_configured,
         },
     )
 
@@ -89,15 +92,18 @@ def settings_page(
 ) -> HTMLResponse:
     try:
         gemini_configured = secret_store.get_gemini_api_key() is not None
+        gigachat_configured = secret_store.get_gigachat_credentials() is not None
         settings_error = None
     except SecretStoreError as error:
         gemini_configured = False
+        gigachat_configured = False
         settings_error = str(error)
     return templates.TemplateResponse(
         request=request,
         name="settings.html",
         context={
             "gemini_configured": gemini_configured,
+            "gigachat_configured": gigachat_configured,
             "settings_editable": secret_store.is_editable,
             "settings_error": settings_error,
         },

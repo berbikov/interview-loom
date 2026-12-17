@@ -58,6 +58,7 @@ from app.services.gemini import (
     GeminiConfigurationError,
     InterviewChatRequest,
 )
+from app.services.gigachat import GigaChatAnalysisService
 from app.services.processing import RecordingProcessor
 from app.services.secret_store import SecretStoreError, SecretStoreProtocol
 from app.services.storage import (
@@ -119,14 +120,23 @@ def create_experiment(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_app_settings)],
     analysis_service: Annotated[AnalysisServiceProtocol, Depends(get_analysis_service)],
+    secret_store: Annotated[SecretStoreProtocol, Depends(get_secret_store)],
 ) -> ExperimentResponse:
-    if not analysis_service.is_configured:
+    selected_service: AnalysisServiceProtocol = analysis_service
+    if payload.provider == "gigachat":
+        selected_service = GigaChatAnalysisService(settings, secret_store)
+    if not selected_service.is_configured:
+        provider_name = "ключ GigaChat" if payload.provider == "gigachat" else "Gemini API key"
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Подключите Gemini API key в настройках перед запуском эксперимента.",
+            detail=f"Подключите {provider_name} в настройках перед запуском эксперимента.",
         )
     experiment = EvaluationExperiment(
-        model_name=settings.gemini_model,
+        model_name=(
+            f"GigaChat: {settings.gigachat_model}"
+            if payload.provider == "gigachat"
+            else f"Gemini: {settings.gemini_model}"
+        ),
         parameters_json=json.dumps(
             {
                 "temperature": 0.2,
@@ -134,6 +144,7 @@ def create_experiment(
                 "baseline_minutes_per_case": payload.baseline_minutes_per_case,
                 "human_review_minutes_per_case": payload.human_review_minutes_per_case,
                 "hourly_cost_rub": payload.hourly_cost_rub,
+                "provider": payload.provider,
             },
             ensure_ascii=False,
         ),
@@ -148,7 +159,7 @@ def create_experiment(
     pairs: list[tuple[int, int]] = []
     first_error: str | None = None
     for position, case in enumerate(payload.cases, start=1):
-        result = evaluate_case(case, analysis_service)
+        result = evaluate_case(case, selected_service)
         if result.actual_score is not None:
             pairs.append((case.expected_score, result.actual_score))
         elif first_error is None:
@@ -183,8 +194,10 @@ def create_experiment(
             - experiment.total_latency_ms / 60_000
         ),
     )
-    experiment.estimated_savings_rub = round(
-        saved_minutes / 60 * payload.hourly_cost_rub, 2
+    experiment.estimated_savings_rub = (
+        round(saved_minutes / 60 * payload.hourly_cost_rub, 2)
+        if len(pairs) == len(payload.cases)
+        else None
     )
     experiment.status = (
         "completed"
@@ -240,7 +253,8 @@ def export_experiment_csv(
     writer.writerow(
         [
             "№", "Пример", "Роль", "Вопрос", "Ответ", "Эталон",
-            "Gemini", "Абсолютная ошибка", "Время, мс", "Результат", "Ошибка",
+            "AI-оценка", "Абсолютная ошибка", "Время, мс", "Результат", "Ошибка",
+            "Провайдер и модель",
         ]
     )
     for case in cases:
@@ -261,6 +275,7 @@ def export_experiment_csv(
                 case.latency_ms if case.latency_ms is not None else "",
                 safe_csv_cell(case.summary or ""),
                 safe_csv_cell(case.error_message or ""),
+                safe_csv_cell(experiment.model_name),
             ]
         )
     return StreamingResponse(
@@ -390,6 +405,90 @@ def delete_gemini_settings(
             detail=str(error),
         ) from error
     return build_gemini_settings_response(secret_store)
+
+
+def build_gigachat_settings_response(
+    secret_store: SecretStoreProtocol,
+) -> GeminiSettingsResponse:
+    try:
+        configured = secret_store.get_gigachat_credentials() is not None
+    except SecretStoreError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+    return GeminiSettingsResponse(
+        configured=configured,
+        editable=secret_store.is_editable,
+        storage=secret_store.storage_name,
+    )
+
+
+@router.put(
+    "/api/settings/gigachat",
+    response_model=GeminiSettingsResponse,
+    tags=["settings"],
+)
+def update_gigachat_settings(
+    payload: GeminiSettingsUpdate,
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    secret_store: Annotated[SecretStoreProtocol, Depends(get_secret_store)],
+) -> GeminiSettingsResponse:
+    if not secret_store.is_editable:
+        raise HTTPException(status_code=403, detail="В веб-режиме ключ настраивается на сервере.")
+    service = GigaChatAnalysisService(settings, secret_store)
+    credentials = payload.api_key.get_secret_value()
+    try:
+        service.validate_api_key(credentials)
+        secret_store.set_gigachat_credentials(credentials)
+    except GeminiConfigurationError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except SecretStoreError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    return build_gigachat_settings_response(secret_store)
+
+
+@router.post(
+    "/api/settings/gigachat/validate",
+    response_model=GeminiSettingsResponse,
+    tags=["settings"],
+)
+def validate_gigachat_settings(
+    payload: GeminiSettingsValidation,
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    secret_store: Annotated[SecretStoreProtocol, Depends(get_secret_store)],
+) -> GeminiSettingsResponse:
+    if not secret_store.is_editable:
+        raise HTTPException(status_code=403, detail="В веб-режиме ключ настраивается на сервере.")
+    credentials = (
+        payload.api_key.get_secret_value()
+        if payload.api_key is not None
+        else secret_store.get_gigachat_credentials()
+    )
+    if credentials is None:
+        raise HTTPException(status_code=400, detail="Добавьте ключ GigaChat в настройках.")
+    try:
+        GigaChatAnalysisService(settings, secret_store).validate_api_key(credentials)
+    except GeminiConfigurationError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return build_gigachat_settings_response(secret_store)
+
+
+@router.delete(
+    "/api/settings/gigachat",
+    response_model=GeminiSettingsResponse,
+    tags=["settings"],
+)
+def delete_gigachat_settings(
+    secret_store: Annotated[SecretStoreProtocol, Depends(get_secret_store)],
+) -> GeminiSettingsResponse:
+    if not secret_store.is_editable:
+        raise HTTPException(status_code=403, detail="В веб-режиме ключ настраивается на сервере.")
+    try:
+        secret_store.delete_gigachat_credentials()
+    except SecretStoreError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    return build_gigachat_settings_response(secret_store)
 
 
 @router.post(

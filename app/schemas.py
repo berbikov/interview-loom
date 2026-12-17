@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, model_validator
@@ -27,13 +27,13 @@ class GeminiSettingsResponse(BaseModel):
 
 
 class GeminiSettingsUpdate(BaseModel):
-    api_key: SecretStr = Field(min_length=8, max_length=500)
+    api_key: SecretStr = Field(min_length=8, max_length=1000)
 
 
 class GeminiSettingsValidation(BaseModel):
     """A validation request may use the saved desktop key when input is empty."""
 
-    api_key: SecretStr | None = Field(default=None, min_length=8, max_length=500)
+    api_key: SecretStr | None = Field(default=None, min_length=8, max_length=1000)
 
 
 class RecordingResponse(BaseModel):
@@ -163,6 +163,7 @@ class ExperimentCaseInput(BaseModel):
 
 
 class ExperimentCreate(BaseModel):
+    provider: Literal["gemini", "gigachat"] = "gemini"
     cases: list[ExperimentCaseInput] = Field(min_length=10, max_length=10)
     baseline_minutes_per_case: float = Field(default=3.0, ge=0, le=120)
     human_review_minutes_per_case: float = Field(default=1.0, ge=0, le=120)

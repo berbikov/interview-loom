@@ -120,3 +120,86 @@ if (settingsForm) {
         }
     });
 }
+
+const gigachatForm = document.querySelector("#gigachat-settings-form");
+if (gigachatForm) {
+    const keyInput = document.querySelector("#gigachat-api-key");
+    const statusBadge = document.querySelector("#gigachat-key-status");
+    const message = document.querySelector("#gigachat-settings-message");
+    const saveButton = document.querySelector("#save-gigachat-key");
+    const validateButton = document.querySelector("#validate-gigachat-key");
+    const deleteButton = document.querySelector("#delete-gigachat-key");
+    const visibilityButton = document.querySelector("#toggle-gigachat-key-visibility");
+
+    const showMessage = (text, isError = false) => {
+        message.textContent = text;
+        message.classList.toggle("error", isError);
+    };
+    const renderConfigured = (configured) => {
+        statusBadge.textContent = configured ? "GigaChat подключён" : "GigaChat не подключён";
+        statusBadge.classList.toggle("configured", configured);
+        deleteButton.disabled = !configured;
+    };
+
+    visibilityButton.addEventListener("click", () => {
+        const reveal = keyInput.type === "password";
+        keyInput.type = reveal ? "text" : "password";
+        visibilityButton.textContent = reveal ? "Скрыть" : "Показать";
+    });
+
+    gigachatForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!gigachatForm.reportValidity()) return;
+        saveButton.disabled = true;
+        showMessage("Проверяем и сохраняем ключ GigaChat…");
+        try {
+            const response = await fetch("/api/settings/gigachat", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                body: JSON.stringify({ api_key: keyInput.value }),
+            });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.detail || "Не удалось сохранить ключ.");
+            keyInput.value = "";
+            renderConfigured(payload.configured);
+            showMessage("GigaChat подключён. Его можно выбрать в эксперименте.");
+        } catch (error) {
+            showMessage(error instanceof Error ? error.message : "Не удалось сохранить ключ.", true);
+        } finally {
+            saveButton.disabled = false;
+        }
+    });
+
+    validateButton.addEventListener("click", async () => {
+        validateButton.disabled = true;
+        showMessage("Проверяем подключение к GigaChat…");
+        try {
+            const response = await fetch("/api/settings/gigachat/validate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                body: JSON.stringify(keyInput.value ? { api_key: keyInput.value } : {}),
+            });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.detail || "Не удалось проверить ключ.");
+            showMessage("Подключение GigaChat подтверждено.");
+        } catch (error) {
+            showMessage(error instanceof Error ? error.message : "Не удалось проверить ключ.", true);
+        } finally {
+            validateButton.disabled = false;
+        }
+    });
+
+    deleteButton.addEventListener("click", async () => {
+        deleteButton.disabled = true;
+        try {
+            const response = await fetch("/api/settings/gigachat", { method: "DELETE" });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.detail || "Не удалось удалить ключ.");
+            renderConfigured(false);
+            showMessage("Ключ GigaChat удалён.");
+        } catch (error) {
+            showMessage(error instanceof Error ? error.message : "Не удалось удалить ключ.", true);
+            deleteButton.disabled = false;
+        }
+    });
+}

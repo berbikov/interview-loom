@@ -61,7 +61,9 @@ def test_run_persists_metrics_history_and_csv(client: TestClient) -> None:
     assert exported.content.startswith(b"\xef\xbb\xbf")
     rows = list(csv.reader(io.StringIO(exported.content.decode("utf-8-sig"))))
     assert len(rows) == 11
-    assert rows[0][5:8] == ["Эталон", "Gemini", "Абсолютная ошибка"]
+    assert rows[0][5:8] == ["Эталон", "AI-оценка", "Абсолютная ошибка"]
+    assert rows[0][-1] == "Провайдер и модель"
+    assert rows[1][-1].startswith("Gemini:")
 
 
 def test_experiment_requires_exactly_ten_cases(client: TestClient) -> None:
@@ -99,6 +101,7 @@ def test_failed_provider_run_is_saved_without_mock_results(client: TestClient) -
     assert result["status"] == "failed"
     assert result["completed_count"] == 0
     assert result["exact_match_rate"] is None
+    assert result["estimated_savings_rub"] is None
     assert all(case["actual_score"] is None for case in result["cases"])
     assert "Квота" in result["error_message"]
 

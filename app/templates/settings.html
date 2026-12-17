@@ -7,8 +7,8 @@
     <div class="settings-heading">
         <a class="back-link" href="/">← На главную</a>
         <p class="section-kicker">Персональные настройки</p>
-        <h1>Подключите<br><em>свой Gemini.</em></h1>
-        <p>Для AI-анализа Interview Loom использует Google Gemini API. Получите личный API-ключ в Google AI Studio и вставьте его сюда.</p>
+        <h1>Подключите<br><em>свой AI.</em></h1>
+        <p>Выберите Gemini или GigaChat. Оба подключения работают по модели BYOK: ключ принадлежит пользователю.</p>
     </div>
 
     <article class="settings-card">
@@ -38,8 +38,34 @@
         <p id="settings-message" class="status-message {{ 'error' if settings_error else '' }}" role="status">{{ settings_error or ('Gemini подключён.' if gemini_configured else 'Добавьте собственный ключ, чтобы получать оценки и рекомендации.') }}</p>
     </article>
 
+    <article class="settings-card">
+        <div class="settings-card-heading">
+            <div><span class="settings-icon">G</span><div><h2>GigaChat</h2><p>Ключ авторизации хранится в системном защищённом хранилище.</p></div></div>
+            <span id="gigachat-key-status" class="key-status {{ 'configured' if gigachat_configured else '' }}">{{ 'GigaChat подключён' if gigachat_configured else 'GigaChat не подключён' }}</span>
+        </div>
+        {% if settings_editable %}
+        <form id="gigachat-settings-form" class="settings-form">
+            <label for="gigachat-api-key">Ключ авторизации</label>
+            <div class="secret-input-row">
+                <input id="gigachat-api-key" type="password" minlength="8" maxlength="1000" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Authorization key из кабинета GigaChat" required>
+                <button id="toggle-gigachat-key-visibility" class="button button-light" type="button">Показать</button>
+            </div>
+            <p class="field-hint">Access token создаётся автоматически и не сохраняется в результатах.</p>
+            <div class="settings-actions">
+                <button id="validate-gigachat-key" class="button button-light" type="button">Проверить</button>
+                <button id="save-gigachat-key" class="button button-dark" type="submit">Сохранить</button>
+                <button id="delete-gigachat-key" class="button button-light" type="button" {% if not gigachat_configured %}disabled{% endif %}>Удалить</button>
+            </div>
+            <p class="field-hint"><a href="https://developers.sber.ru/portal/products/gigachat-api" target="_blank" rel="noopener noreferrer">Получить ключ GigaChat ↗</a></p>
+        </form>
+        {% else %}
+        <div class="server-settings-note"><p>В серверном режиме задайте <code>GIGACHAT_CREDENTIALS</code>.</p></div>
+        {% endif %}
+        <p id="gigachat-settings-message" class="status-message" role="status">{{ 'GigaChat подключён.' if gigachat_configured else 'Добавьте ключ, чтобы запускать эксперимент через GigaChat.' }}</p>
+    </article>
+
     <article class="privacy-settings-card">
-        <span>⌁</span><div><h2>Что отправляется в Gemini</h2><p>Только расшифровка, вопрос интервьюера, должность и необязательное описание вакансии. Видео и API-ключ не сохраняются в результатах.</p></div>
+        <span>⌁</span><div><h2>Что отправляется AI-провайдеру</h2><p>Только расшифровка, вопрос интервьюера, должность и необязательное описание вакансии. Видео и ключи не сохраняются в результатах.</p></div>
     </article>
 </section>
 {% endblock %}
